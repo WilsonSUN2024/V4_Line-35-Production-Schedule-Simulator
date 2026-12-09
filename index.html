@@ -157,7 +157,7 @@ dialog::backdrop{background:#181a1e55}
     <section class="card" aria-labelledby="orders-title">
       <h2 id="orders-title">Customer Orders</h2>
       <div class="table-wrap"><table class="customer-orders">
-        <thead><tr><th scope="col">Order</th><th scope="col">Product</th><th scope="col">Required raw material</th><th scope="col" class="numeric">Quantity (ft)</th><th scope="col">Manufacturing due date</th><th scope="col">Status</th></tr></thead>
+        <thead><tr><th scope="col">Order</th><th scope="col">Product</th><th scope="col">Required raw material</th><th scope="col" class="numeric">Required (ft)</th><th scope="col">Manufacturing due date</th><th scope="col">Status</th></tr></thead>
         <tbody id="customer-order-rows"></tbody>
       </table></div>
     </section>
@@ -256,7 +256,7 @@ dialog::backdrop{background:#181a1e55}
   <p id="assignment-summary"></p>
   <form id="assignment-form">
     <div class="table-wrap" id="assignment-options" hidden><table>
-      <thead><tr><th scope="col">Prepare</th><th scope="col">Order</th><th scope="col">Product</th><th scope="col">Required (ft)</th><th scope="col">In stock (ft)</th><th scope="col">Manufacturing due date</th></tr></thead>
+      <thead><tr><th scope="col">Prepare</th><th scope="col">Order</th><th scope="col">Product</th><th scope="col">Required (ft)</th><th scope="col">Manufacturing due date</th></tr></thead>
       <tbody id="assignment-rows"></tbody>
     </table></div>
     <p id="assignment-selection"></p>
@@ -538,8 +538,8 @@ function executeProductionDay(state, plan, pmMachines = []) {
     if (!Object.hasOwn(state.raw, material)) {
       errors.push('Available raw material is not confirmed for ' + material + '.');
     } else if (required > state.raw[material]) {
-      errors.push(material + ': ' + format.format(required) + ' ft required, ' +
-        format.format(state.raw[material]) + ' ft available.');
+      // The amount on hand is not revealed: raw material inventory is dynamic information, available through Information Request.
+      errors.push('Not enough ' + material + ' raw material for this plan (' + format.format(required) + ' ft required).');
     }
   }
   if (errors.length) return {errors};
@@ -996,8 +996,8 @@ byId('assign-inventory').addEventListener('click', () => {
     input.value = order.id;
     input.setAttribute('aria-label', 'Prepare ' + order.id);
     row.insertCell().append(input);
-    for (const value of [order.id, order.product, format.format(order.quantity),
-      format.format(simulation.finished[order.product]), shortDate.format(new Date(order.due))]) {
+    // Current stock is not shown here: it is dynamic information, available through Information Request.
+    for (const value of [order.id, order.product, format.format(order.quantity), shortDate.format(new Date(order.due))]) {
       row.insertCell().textContent = value;
     }
   }
