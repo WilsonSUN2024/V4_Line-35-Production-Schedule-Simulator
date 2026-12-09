@@ -11,7 +11,9 @@ header{background:#fff;border-bottom:1px solid #d4d2d2}
 nav,main{max-width:1360px;margin:auto;padding:0 28px}
 nav{min-height:69px;display:flex;align-items:center;justify-content:space-between;gap:16px}
 nav strong{font-size:1.35rem}
-nav div{display:flex;align-items:center;gap:20px}
+nav{flex-wrap:wrap;row-gap:8px;padding-top:8px;padding-bottom:8px}
+nav div{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+nav strong,nav div>*{white-space:nowrap}
 [hidden]{display:none!important}
 .jump-field{display:flex;align-items:center;gap:8px;margin-left:auto;padding:4px 10px;border:1px dashed #b8860b;border-radius:6px;background:#fff8e6;color:#6b4e00;font-size:.9rem;white-space:nowrap}
 .jump-field select{width:auto;padding:4px 8px}
@@ -104,11 +106,14 @@ output:not(:empty){display:block;margin-top:8px}
 .summary-card .divider td{background:#fdf3e7;color:#7a4a10;font-weight:600}
 dialog{width:min(860px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid #c9cbd0;border-radius:9px;padding:24px}
 dialog::backdrop{background:#181a1e55}
+#briefing h3{font-size:1.02rem;margin:16px 0 4px}
+#briefing td{white-space:normal;vertical-align:top}
+#briefing form{margin-top:16px}
 @media(max-width:760px){nav,main{padding-left:16px;padding-right:16px}.workspace,.metrics{grid-template-columns:1fr}nav{flex-wrap:wrap;padding-top:10px;padding-bottom:10px}nav div{gap:12px}}
 </style>
 </head>
 <body>
-<header><nav><strong>Line 35 Production Scheduling</strong><label id="episode-jump-field" class="jump-field" hidden>Jump to episode <select id="episode-jump"><option value="">Select</option><option value="1">Episode 1</option><option value="2">Episode 2</option><option value="3">Episode 3</option><option value="4">Episode 4</option></select></label><div id="schedule-navigation" hidden><button id="instructions" class="link" type="button">Instructions</button><a id="research-parameters" class="link" href="v3-parameters.html" target="_blank" rel="noopener">Research Parameters</a><span id="episode-label">Episode 1 of 4</span></div></nav></header>
+<header><nav><strong>Line 35 Production Scheduling</strong><label id="episode-jump-field" class="jump-field" hidden>Jump to episode <select id="episode-jump"><option value="">Select</option><option value="1">Episode 1</option><option value="2">Episode 2</option><option value="3">Episode 3</option><option value="4">Episode 4</option></select></label><div id="schedule-navigation" hidden><button id="briefing-link" class="link" type="button" hidden>Episode briefing</button><button id="instructions" class="link" type="button">Instructions</button><a id="research-parameters" class="link" href="v3-parameters.html" target="_blank" rel="noopener">Research Parameters</a><span id="episode-label">Episode 1 of 4</span></div></nav></header>
 <main id="welcome">
   <article class="card welcome-card" aria-labelledby="welcome-title">
     <h1 id="welcome-title">Welcome to Line 35</h1>
@@ -122,7 +127,7 @@ dialog::backdrop{background:#181a1e55}
       <h2>Machines</h2>
       <p>Line 35 has four machines: the <strong>Uncoiler</strong>, <strong>Roll-Former</strong>, <strong>Flying Saw</strong>, and <strong>Pay-off Table</strong>. Each machine wears as the line produces. The more worn a machine is, the more likely the line is to break down, and a breakdown stops production for the whole day. You can schedule preventive maintenance for any machine in your daily production plan. Use <strong>Information Request</strong> to check the condition of the machines.</p>
       <h2>The Experiment</h2>
-      <p>You will complete four episodes. Each runs from Monday through Friday.</p>
+      <p>You will complete four episodes of the same week, Monday through Friday. In Episode 1 you plan every day. In Episodes 2–4, something unexpected happens during the week: your Episode 1 decisions are kept for the days before it, and you take over from the day it affects your plan.</p>
       <h2>Your Results</h2>
       <p>At the end of each episode, you will see how many customer orders were ready by their manufacturing due dates and how much profit you earned for prepared orders.</p>
       <p>For an overview of how Line 35 operates, select <button class="link" data-explore type="button">Explore Line 35</button>.</p>
@@ -227,6 +232,20 @@ dialog::backdrop{background:#181a1e55}
     </section>
   </article>
 </main>
+<dialog id="briefing" aria-labelledby="briefing-title">
+  <h2 id="briefing-title">Episode briefing</h2>
+  <h3>What happened</h3>
+  <p id="briefing-event"></p>
+  <h3 id="briefing-decisions-title">Your decisions before today</h3>
+  <p class="muted">These days follow the decisions you made on the same days in Episode 1.</p>
+  <div class="table-wrap"><table aria-label="Your decisions before today">
+    <thead><tr><th scope="col">Day</th><th scope="col">Production</th><th scope="col">Preventive maintenance</th><th scope="col">Orders prepared</th></tr></thead>
+    <tbody id="briefing-rows"></tbody>
+  </table></div>
+  <h3>Your task</h3>
+  <p id="briefing-task"></p>
+  <form method="dialog"><button class="primary" id="briefing-start">Start planning</button></form>
+</dialog>
 <dialog id="help" aria-labelledby="help-title">
   <h2 id="help-title">Instructions</h2>
   <div class="intro-content" id="help-content"></div>
@@ -388,10 +407,12 @@ const dateLabel = new Intl.DateTimeFormat('en', {weekday:'long', month:'long', d
 const shortDate = new Intl.DateTimeFormat('en', {month:'short', day:'numeric', timeZone:'UTC'});
 
 // Episodes. Episode 2 uses Episode 1's orders, inventory and deliveries; only the machine events differ.
-const episode1 = {number:1, dates, customerOrders, openingRaw, rawArrivals, openingFinished, machineSettings:episodeMachineSettings};
+// startDay: the day (0 = Monday) the participant takes over. Before it, Episodes 2-4 replay the participant's own
+// Episode 1 decisions for the same days, so every episode is identical up to the disruption.
+const episode1 = {number:1, startDay:0, dates, customerOrders, openingRaw, rawArrivals, openingFinished, machineSettings:episodeMachineSettings};
 const episodes = [
   episode1,
-  {...episode1, number:2, machineSettings:{
+  {...episode1, number:2, startDay:3, machineSettings:{
     openingProducedSincePm:{...episode1.machineSettings.openingProducedSincePm},
     // Every number is at least 0.50, so the scripted Flying Saw breakdown is the only one.
     dailyRandomNumbers:[0.62, 0.71, 0.55, 0.83, 0.68],
@@ -403,12 +424,12 @@ const episodes = [
   // Episode 3: Episode 1 with the stainless coil (5.210S422) delayed from Wednesday to Friday. The delay is not
   // announced: until Wednesday the supplier's original date is what participants can find out; from Wednesday,
   // Information Request reports the new date.
-  {...episode1, number:3,
+  {...episode1, number:3, startDay:2,
     rawArrivals:episode1.rawArrivals.map(entry => entry.material === '5.210S422' ? {...entry, date:'2022-07-15', originalDate:entry.date} : entry),
     machineSettings:{...episode1.machineSettings, openingProducedSincePm:{...episode1.machineSettings.openingProducedSincePm}}},
   // Episode 4: Episode 1 plus two new orders that arrive on Wednesday and are announced. Together they need more
   // time than is left in the week, so participants must decide which order to give up.
-  {...episode1, number:4,
+  {...episode1, number:4, startDay:2,
     customerOrders:[...episode1.customerOrders,
       {id:'CO010', product:'D3550GA10', quantity:24000, arrival:'2022-07-13', due:'2022-07-14', announced:true},
       {id:'CO011', product:'D3575GA10', quantity:30000, arrival:'2022-07-13', due:'2022-07-15', announced:true}],
@@ -420,14 +441,14 @@ const totalEpisodes = 4;
 const machineTopics = ['machine-status', 'breakdown-probability', 'preventive-maintenance', 'breakdown-repair', 'machine-costs'];
 const disruptions = {
   1:{label:'No disruption (baseline week)', start:() => null},
-  2:{label:'Flying Saw breakdown on Tuesday; line down Tuesday and Wednesday', subject:'the machines or the breakdown',
-    start:events => events.find(event => event.type === 'breakdown_announced' || (event.type === 'production_submitted' && event.breakdownMachine)),
+  2:{label:'Flying Saw breakdown on Tuesday; line down Tuesday and Wednesday; you took over on Thursday', subject:'the machines or the breakdown',
+    start:events => events.find(event => event.type === 'briefing_closed'),
     related:event => machineTopics.includes(event.topic) || event.topic === 'production-time'},
-  3:{label:'Stainless coil delivery delayed from Wednesday to Friday (not announced)', subject:'raw material or deliveries',
-    start:events => events.find(event => event.type === 'day_start' && event.date === '2022-07-13'),
+  3:{label:'Stainless coil delivery delayed from Wednesday to Friday; you took over on Wednesday', subject:'raw material or deliveries',
+    start:events => events.find(event => event.type === 'briefing_closed'),
     related:event => event.topic === 'raw-inventory' || /STAINLESS|S422|DELIVER|ARRIV/i.test(event.question ?? '')},
-  4:{label:'Two new orders (CO010, CO011) arrived on Wednesday', subject:'customer orders',
-    start:events => events.find(event => event.type === 'orders_arrived'),
+  4:{label:'Two new orders (CO010, CO011) arrived on Wednesday; you took over on Wednesday', subject:'customer orders',
+    start:events => events.find(event => event.type === 'briefing_closed'),
     related:event => event.topic === 'customer-orders' || /CO0?1[01]\b/i.test(event.question ?? '')},
 };
 const topicLabels = {
@@ -445,7 +466,11 @@ function loadEpisode(index) {
   ({dates, customerOrders, openingRaw, rawArrivals, openingFinished} = episode);
   episodeMachineSettings = episode.machineSettings;
   episodeNumber = episode.number;
+  episodeStartDay = episode.startDay;
 }
+let episodeStartDay = 0;
+// The participant's Episode 1 decisions for each day, replayed before the start day of later episodes.
+let episode1Decisions = null;
 
 function openingState() {
   return {day:0, phase:'production', raw:{...openingRaw}, finished:{...openingFinished}, preparedOrders:{}, productionHistory:[],
@@ -1022,7 +1047,7 @@ function episodeJson() {
   return JSON.stringify({participantId, episode:episodeNumber,
     startedAt:episodeStartedAt?.toISOString() ?? null, completedAt:episodeCompletedAt?.toISOString() ?? null,
     exportedAt:new Date().toISOString(), userAgent:navigator.userAgent,
-    customerOrders, rawMaterialDeliveries:rawArrivals,
+    takeoverDay:dates[episodeStartDay], customerOrders, rawMaterialDeliveries:rawArrivals,
     machineSettings:{machines, pmHours, breakdownBands:breakdownBands.map(band => ({below:Number.isFinite(band.below) ? band.below : null, probability:band.probability})),
       ...episodeMachineSettings},
     results:simulation.results ?? null, days:simulation.productionHistory, events:eventLog}, null, 2);
@@ -1049,6 +1074,9 @@ function exportEpisodeData() {
 // Start the next episode: a fresh week with the same participant ID.
 // Start an episode from its first day: a fresh week with the same participant ID.
 function startEpisode(index, detail = '') {
+  // Episodes 2-4 continue from the participant's Episode 1 decisions, so Episode 1 must be completed first.
+  const needsEpisode1 = episodes[index].startDay > 0 && !episode1Decisions;
+  if (needsEpisode1) index = 0;
   loadEpisode(index);
   simulation = openingState();
   informationRequests = [];
@@ -1064,13 +1092,97 @@ function startEpisode(index, detail = '') {
   byId('scheduling').hidden = false;
   byId('schedule-navigation').hidden = false;
   logEvent('episode_start', {detail:'Participant ID ' + participantId + (detail ? '; ' + detail : ''), machineStatus:describeMachines(simulation.machines)});
-  logEvent('day_start');
   startDayEvents();
+  if (episodeStartDay > 0) replayEpisode1Days();
+  logEvent('day_start');
+  const arrived = newOrdersToday();
+  if (arrived.length) logEvent('orders_arrived', {orders:arrived.map(order => order.id).join('; '),
+    detail:arrived.map(order => order.id + ': ' + order.quantity + ' ft of ' + order.product + ', due ' + order.due).join('; ')});
   renderProductionDay();
-  byId('plan-status').textContent = 'Episode ' + episodeNumber + ' has started.';
+  byId('briefing-link').hidden = episodeStartDay === 0;
+  byId('plan-status').textContent = needsEpisode1
+    ? 'Complete Episode 1 first: Episodes 2–4 continue from your Episode 1 decisions.'
+    : 'Episode ' + episodeNumber + ' has started.';
   byId('episode-jump').value = String(episodeNumber);
-  byId('schedule-title').focus();
+  if (episodeStartDay > 0) {
+    const notice = takeoverNotice();
+    if (notice) {
+      const status = byId('execution-status');
+      status.classList.remove('breakdown');
+      status.classList.add('notice');
+      status.textContent = notice;
+    }
+    openBriefing(true);
+  } else {
+    byId('schedule-title').focus();
+  }
 }
+// ---------------------------------------------------------------- Episode briefing (Episodes 2-4)
+// What happened before the participant takes over, in one sentence or two.
+function eventSummary() {
+  const today = dates[episodeStartDay];
+  const breakdown = simulation.announcedBreakdown;
+  if (breakdown) {
+    const downDays = simulation.downDays.map(day => weekdayName(dates[day]));
+    return 'On ' + dateLabel.format(new Date(breakdown.date)) + ', the ' + breakdown.machine + ' broke down at the start of the day. Cause: ' + breakdown.cause +
+      ' The line was down on ' + downDays.join(' and ') + ', and no production was possible. The ' + breakdown.machine +
+      ' has been repaired (repair cost $' + breakdown.repairCost + '), and production resumes on ' + dateLabel.format(new Date(today)) + '.';
+  }
+  const delayed = rawArrivals.filter(entry => entry.originalDate === today);
+  if (delayed.length) {
+    return delayed.map(entry => 'The ' + entry.material + ' raw material delivery (' + format.format(entry.quantityFt) + ' ft) expected on ' +
+      dateLabel.format(new Date(today)) + ' has been delayed. It is now expected on ' + dateLabel.format(new Date(entry.date)) + '.').join(' ');
+  }
+  const arrived = customerOrders.filter(order => order.announced && order.arrival === today);
+  if (arrived.length) {
+    return arrived.length + ' new customer ' + (arrived.length === 1 ? 'order' : 'orders') + ' arrived on the morning of ' + dateLabel.format(new Date(today)) + ': ' +
+      arrived.map(order => order.id + ' (' + format.format(order.quantity) + ' ft of ' + order.product + ', due ' + dateLabel.format(new Date(order.due)) + ')').join('; ') + '.';
+  }
+  return '';
+}
+const weekdayName = date => new Intl.DateTimeFormat('en', {weekday:'long', timeZone:'UTC'}).format(new Date(date));
+// The notice kept beside the plan on the take-over day (new orders already have their own notice).
+function takeoverNotice() {
+  if (newOrdersToday().length) return '';
+  const summary = eventSummary();
+  return summary ? dateLabel.format(new Date(dates[simulation.day])) + ': ' + summary : '';
+}
+function openBriefing(first = false) {
+  // The briefing always describes the take-over day, also when it is opened again later in the week.
+  const today = dates[episodeStartDay];
+  byId('briefing-title').textContent = 'Episode ' + episodeNumber + ': ' + dateLabel.format(new Date(today));
+  byId('briefing-decisions-title').textContent = first ? 'Your decisions before today' : 'Your decisions before you took over on ' + weekdayName(today);
+  byId('briefing-event').textContent = eventSummary();
+  const rows = byId('briefing-rows');
+  rows.replaceChildren();
+  for (const day of simulation.productionHistory.filter(entry => entry.replayed)) {
+    const row = rows.insertRow();
+    const production = day.lineDown ? 'None (line down)' : day.production.length
+      ? day.production.map(run => run.product + ' ' + format.format(run.plannedFt) + ' ft').join(', ') : 'None';
+    const prepared = (day.preparedOrderIds.join(', ') || 'None') +
+      (day.skippedReplayOrders?.length ? ' (not prepared because there was not enough stock: ' + day.skippedReplayOrders.join(', ') + ')' : '');
+    for (const value of [weekdayName(day.date), production, day.preventiveMaintenance.join(', ') || '—', prepared]) row.insertCell().textContent = value;
+  }
+  byId('briefing-task').textContent = (first ? 'Today is ' + dateLabel.format(new Date(today)) + '. From today, you plan' :
+    'You took over on ' + dateLabel.format(new Date(today)) + '. You plan') + ' production and prepare customer orders for the rest of the week, through ' +
+    dateLabel.format(new Date(dates.at(-1))) + '.';
+  byId('briefing-start').textContent = first ? 'Start planning' : 'Close';
+  byId('briefing').dataset.first = first ? 'true' : '';
+  logEvent('briefing_opened');
+  byId('briefing').showModal();
+}
+byId('briefing').addEventListener('close', () => {
+  if (byId('briefing').dataset.first) {
+    // Timing in later episodes starts when the participant takes over.
+    byId('briefing').dataset.first = '';
+    episodeStartedAt = new Date();
+    logEvent('briefing_closed', {detail:'Participant takes over'});
+  } else {
+    logEvent('briefing_reclosed');
+  }
+  byId('schedule-title').focus();
+});
+byId('briefing-link').addEventListener('click', () => openBriefing(false));
 byId('start-next-episode').addEventListener('click', () => {
   if (episodeNumber >= totalEpisodes) {
     showSummary();
@@ -1130,18 +1242,18 @@ function analyzeEpisode(entry) {
     ? 'You made ' + requests.length + (requests.length === 1 ? ' information request' : ' information requests') + ': ' + beforeProduction +
       ' before submitting the day’s production plan and ' + (requests.length - beforeProduction) + ' while preparing customer orders.'
     : 'You made no information requests in this episode.');
-  if (requests.length) facts.push('Your first request was on ' + weekday(requests[0].date) + ', ' + span(requests[0].elapsedSeconds) +
+  if (requests.length && !start) facts.push('Your first request was on ' + weekday(requests[0].date) + ', ' + span(requests[0].elapsedSeconds) +
     ' after the episode started: “' + requests[0].question + '”.');
   if (start) {
-    facts.push('The change took effect on ' + weekday(start.date) + ', ' + span(start.elapsedSeconds) + ' into the episode.');
+    facts.push('Days before ' + weekday(start.date) + ' followed your Episode 1 decisions. You took over on ' + weekday(start.date) + ', after the episode briefing.');
     facts.push(firstAfter
-      ? 'Your first request after it was on ' + weekday(firstAfter.date) + ', ' + span(firstAfter.elapsedSeconds - start.elapsedSeconds) + ' later: “' + firstAfter.question + '”.'
-      : 'You made no information requests after it.');
+      ? 'Your first request after taking over was ' + span(firstAfter.elapsedSeconds - start.elapsedSeconds) + ' later, on ' + weekday(firstAfter.date) + ': “' + firstAfter.question + '”.'
+      : 'You made no information requests after taking over.');
     facts.push(firstRelated
-      ? 'Your first request about ' + disruption.subject + ' after it was on ' + weekday(firstRelated.date) + ', ' +
-        span(firstRelated.elapsedSeconds - start.elapsedSeconds) + ' later: “' + firstRelated.question + '”. In total, ' +
-        after.filter(event => disruption.related(event)).length + ' of your requests after it concerned ' + disruption.subject + '.'
-      : 'You made no requests about ' + disruption.subject + ' after it.');
+      ? 'Your first request about ' + disruption.subject + ' came ' + span(firstRelated.elapsedSeconds - start.elapsedSeconds) + ' after taking over, on ' +
+        weekday(firstRelated.date) + ': “' + firstRelated.question + '”. In total, ' + after.filter(event => disruption.related(event)).length + ' of your ' +
+        after.length + ' requests concerned ' + disruption.subject + '.'
+      : 'You made no requests about ' + disruption.subject + '.');
   }
   facts.push('Orders due this week: ' + orders.length + '. Prepared on time: ' + (onTime.join(', ') || 'none') + '. Prepared late: ' +
     (late.join(', ') || 'none') + '. Not prepared: ' + (unprepared.join(', ') || 'none') + '.');
@@ -1172,13 +1284,13 @@ function analyzeEpisode(entry) {
     if (delivered.length) events.push('Delivered: ' + delivered.join(', '));
     const delayed = entry.rawArrivals.filter(arrival => arrival.originalDate === date).map(arrival => arrival.material);
     if (delayed.length) events.push('Expected but delayed: ' + delayed.join(', '));
-    return {day:weekday(date),
+    return {day:weekday(date) + (day.replayed ? ' (from Episode 1)' : ''),
       production:day.lineDown ? 'None (line down)' : day.production?.length ? day.production.map(run => run.product + ' ' + format.format(run.plannedFt) + ' ft').join(', ') +
         (day.breakdown ? ' — lost to breakdown' : '') : 'None',
       hours:day.hours ? formatDuration(day.hours * 60) : '0 h',
       pm:day.preventiveMaintenance?.join(', ') || '—',
       events:events.join('; ') || '—',
-      prepared:day.preparedOrderIds?.join(', ') || '—'};
+      prepared:(day.preparedOrderIds?.join(', ') || '—') + (day.skippedReplayOrders?.length ? ' (not enough stock: ' + day.skippedReplayOrders.join(', ') + ')' : '')};
   });
   const relatedCount = start ? after.filter(event => disruption.related?.(event)).length : '';
   return {disruption, requests, beforeProduction, facts, sequence, daily, onTime, late, unprepared, start, firstAfter, firstRelated, relatedCount};
@@ -1263,7 +1375,7 @@ function summaryCsv() {
     'penalty', 'pm_cost', 'repair_cost', 'requests_total', 'requests_before_production', 'requests_while_preparing',
     'requests_not_answered', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
     'first_related_request_after_disruption_seconds', 'related_requests_after_disruption', 'orders_on_time', 'orders_late', 'orders_not_prepared',
-    'pm_count', 'breakdowns', 'episode_seconds'];
+    'pm_count', 'breakdowns', 'episode_seconds', 'takeover_day'];
   const lines = [columns.join(',')];
   for (const entry of episodeArchive) {
     const a = analyzeEpisode(entry);
@@ -1275,7 +1387,7 @@ function summaryCsv() {
       startSeconds, a.firstAfter && startSeconds !== undefined ? Math.round((a.firstAfter.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.firstRelated && startSeconds !== undefined ? Math.round((a.firstRelated.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.relatedCount, a.onTime.join('; '), a.late.join('; '), a.unprepared.join('; '), r.pmCount, r.breakdownCount,
-      entry.events.at(-1)?.elapsedSeconds].map(csvCell).join(','));
+      entry.events.at(-1)?.elapsedSeconds, weekday(entry.dates[entry.startDay ?? 0])].map(csvCell).join(','));
   }
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
@@ -1308,6 +1420,45 @@ function showPerformance(results) {
   byId('performance').hidden = false;
   byId('performance-title').focus();
 }
+// Move to the next day: deliveries for that day arrive, and results are recorded after the last day.
+function advanceDay(result) {
+  const nextDay = simulation.day + 1;
+  const raw = {...simulation.raw};
+  for (const receipt of rawArrivals.filter(entry => entry.date === dates[nextDay])) {
+    raw[receipt.material] = (raw[receipt.material] ?? 0) + receipt.quantityFt;
+  }
+  simulation = {...simulation, day:nextDay, raw, phase:'production',
+    finished:result.finished, preparedOrders:result.preparedOrders};
+  if (nextDay === dates.length) simulation.results = episodeResults(simulation);
+}
+// Replay the participant's Episode 1 decisions for each day before this episode's start day. On a day when the
+// line is down, nothing is produced. Orders the participant prepared that day in Episode 1 are prepared again in
+// the same order while stock allows; the rest are left open.
+function replayEpisode1Days() {
+  while (simulation.day < episodeStartDay && simulation.day < dates.length) {
+    const source = episode1Decisions[simulation.day] ?? {production:[], pm:[], prepared:[]};
+    const down = simulation.downDays.includes(simulation.day);
+    const plan = down ? [] : source.production;
+    const pm = down ? [] : source.pm;
+    let result = executeProductionDay(simulation, plan, pm);
+    if (result.errors) result = executeProductionDay(simulation, [], []);
+    simulation = result.state;
+    const day = simulation.productionHistory.at(-1);
+    day.replayed = true;
+    const accepted = [];
+    const skipped = [];
+    for (const id of source.prepared) (prepareOrders(simulation, [...accepted, id]).error ? skipped : accepted).push(id);
+    const preparation = prepareOrders(simulation, accepted);
+    day.preparedOrderIds = preparation.selections;
+    day.skippedReplayOrders = skipped;
+    day.finishedAfterPreparation = {...preparation.finished};
+    logEvent('replayed_day', {plan:down ? 'none (line down)' : describePlan(plan), pmMachines:pm.join('; '),
+      orders:preparation.selections.join('; '), producedFt:day.producedFt,
+      detail:'Decisions kept from Episode 1' + (skipped.length ? '; not prepared (not enough stock): ' + skipped.join(', ') : '')});
+    advanceDay(preparation);
+    startDayEvents();
+  }
+}
 function finishPreparation(orderIds) {
   const result = prepareOrders(simulation, orderIds);
   if (result.error) {
@@ -1319,15 +1470,7 @@ function finishPreparation(orderIds) {
   day.preparationConfirmedAt = new Date().toISOString();
   logEvent(result.selections.length ? 'orders_prepared' : 'preparation_skipped', {orders:result.selections.join('; ')});
   day.finishedAfterPreparation = {...result.finished};
-  const nextDay = simulation.day + 1;
-  const raw = {...simulation.raw};
-  for (const receipt of rawArrivals.filter(entry => entry.date === dates[nextDay])) {
-    raw[receipt.material] = (raw[receipt.material] ?? 0) + receipt.quantityFt;
-  }
-  simulation = {...simulation, day:nextDay, raw, phase:'production',
-    finished:result.finished, preparedOrders:result.preparedOrders};
-  // Record the episode's profitability once the last day is finished.
-  if (nextDay === dates.length) simulation.results = episodeResults(simulation);
+  advanceDay(result);
   informationRequests = [];
   assignmentDialog.close();
   if (!simulation.results) {
@@ -1347,8 +1490,12 @@ function finishPreparation(orderIds) {
       repairCost:results.repairCost, profit:results.profit, machineStatus:describeMachines(simulation.machines)});
     const earlier = episodeArchive.findIndex(entry => entry.number === episodeNumber);
     if (earlier >= 0) episodeArchive.splice(earlier, 1);
-    episodeArchive.push({number:episodeNumber, results, events:[...eventLog], days:simulation.productionHistory,
+    episodeArchive.push({number:episodeNumber, startDay:episodeStartDay, results, events:[...eventLog], days:simulation.productionHistory,
       dates:[...dates], customerOrders, rawArrivals, preparedOrders:{...simulation.preparedOrders}});
+    // Keep the participant's Episode 1 decisions for the later episodes.
+    if (episodeNumber === 1) episode1Decisions = simulation.productionHistory.map(day => ({date:day.date,
+      production:day.production.map(run => ({product:run.product, quantity:run.plannedFt})),
+      pm:[...(day.preventiveMaintenance ?? [])], prepared:[...(day.preparedOrderIds ?? [])]}));
     showPerformance(results);
     exportEpisodeData();
   } else {
