@@ -45,6 +45,13 @@ time,.muted,output{color:#50545a}
 .request-history:empty{display:none}
 .request-history li{border-top:1px solid #dedfe2;padding:9px 0;overflow-wrap:anywhere}
 .request-history p{margin:0 0 5px}
+.request-history .question-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.request-history .question-line p{margin:0}
+.request-history .answer{margin-top:5px;padding:8px 10px;border-left:3px solid #103668;background:#f6f8fc;border-radius:4px}
+.request-history .answer p{margin:0 0 5px}
+.request-history .answer p:last-child{margin-bottom:0}
+.view-again{padding:3px 10px;font-size:.88rem}
+.answer-hint{margin:8px 0 0;color:#50545a;font-size:.88rem}
 #assignment input[type="checkbox"]{width:auto}
 .request label{display:block;color:#50545a;margin-bottom:8px}
 .request input{flex:1;min-width:min(100%,220px);background:#f2f2f3;border-color:#e4e4e6}
@@ -133,7 +140,7 @@ dialog::backdrop{background:#181a1e55}
       <h2>Machines</h2>
       <p>Line 35 has four machines: the <strong>Uncoiler</strong>, <strong>Roll-Former</strong>, <strong>Flying Saw</strong>, and <strong>Pay-off Table</strong>. Each machine wears as the line produces. The more worn a machine is, the more likely the line is to break down, and a breakdown stops production for the whole day. You can schedule preventive maintenance for any machine in your daily production plan. Use <strong>Information Request</strong> to check the condition of the machines.</p>
       <h2>The Experiment</h2>
-      <p>You will complete four episodes of the same week, Monday through Friday. In Episode 1 you plan every day. In Episodes 2–4, something unexpected happens during the week: your Episode 1 decisions are kept for the days before it, and you take over from the day it affects your plan.</p>
+      <p>You will complete four episodes of the same week, Monday through Friday.</p>
       <h2>Your Results</h2>
       <p>At the end of each episode, you will see how many customer orders were ready by their manufacturing due dates and how much profit you earned for prepared orders.</p>
       <p>For an overview of how Line 35 operates, select <button class="link" data-explore type="button">Explore Line 35</button>.</p>
@@ -160,6 +167,7 @@ dialog::backdrop{background:#181a1e55}
       <label for="question">What information would you like to know?</label>
       <form id="request-form"><input id="question" placeholder="Enter your question..." required><button id="voice-button" class="voice-button" type="button" aria-pressed="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg><span id="voice-label">Speak</span></button><button id="request-button" disabled>Request information</button></form>
       <p class="voice-status" id="voice-status" role="status"></p>
+      <p class="answer-hint" id="answer-hint" hidden>An answer closes when you continue with anything else. Select <strong>View again</strong> to see it again.</p>
       <ol class="request-history" id="request-history" aria-label="Today’s information requests" aria-live="polite" aria-relevant="additions"></ol>
     </section>
     <section class="card" aria-labelledby="orders-title">
@@ -851,7 +859,9 @@ function renderProductionDay() {
     status.className = 'order-status';
     status.textContent = prepared ? 'Prepared' : isNew ? 'New' : 'Open';
   }
+  closeOpenAnswer('day ended');
   requestHistory.replaceChildren();
+  byId('answer-hint').hidden = true;
   questionInput.value = '';
   questionInput.disabled = complete;
   stopVoiceInput();
@@ -1041,6 +1051,7 @@ const csvColumns = [
   ['sim_date', event => event.date], ['phase', event => event.phase], ['event_type', event => event.type],
   ['request_sequence', event => event.requestSequence], ['question', event => event.question],
   ['input_method', event => event.inputMethod], ['voice_transcript', event => event.voiceTranscript],
+  ['view_seconds', event => event.viewSeconds],
   ['answer_outcome', event => event.outcome], ['answer_topic', event => event.topic], ['answer_text', event => event.answer],
   ['production_plan', event => event.plan], ['production_hours', event => event.productionHours],
   ['changeover_minutes', event => event.changeoverMinutes], ['total_hours', event => event.totalHours],
@@ -1245,6 +1256,9 @@ const weekday = date => new Intl.DateTimeFormat('en', {weekday:'long', timeZone:
 function analyzeEpisode(entry) {
   const disruption = disruptions[entry.number] ?? {label:'—', start:() => null};
   const requests = entry.events.filter(event => event.type === 'information_request');
+  const reviews = entry.events.filter(event => event.type === 'answer_viewed_again');
+  const viewSeconds = Math.round(entry.events.filter(event => event.type === 'answer_closed')
+    .reduce((total, event) => total + (event.viewSeconds ?? 0), 0) * 10) / 10;
   const dayOf = date => entry.days.find(day => day.date === date);
   const start = disruption.start(entry.events);
   const after = start ? requests.filter(event => event.sequence > start.sequence) : [];
@@ -1264,6 +1278,9 @@ function analyzeEpisode(entry) {
     ? 'You made ' + requests.length + (requests.length === 1 ? ' information request' : ' information requests') + ': ' + beforeProduction +
       ' before submitting the day’s production plan and ' + (requests.length - beforeProduction) + ' while preparing customer orders.'
     : 'You made no information requests in this episode.');
+  if (requests.length) facts.push('You opened earlier answers again ' + reviews.length + (reviews.length === 1 ? ' time' : ' times') +
+    (reviews.length ? ' (' + new Set(reviews.map(event => event.date + '#' + event.requestSequence)).size + ' different answers)' : '') +
+    '. Answers were open for ' + span(viewSeconds) + ' in total.');
   if (requests.length && !start) facts.push('Your first request was on ' + weekday(requests[0].date) + ', ' + span(requests[0].elapsedSeconds) +
     ' after the episode started: “' + requests[0].question + '”.');
   if (start) {
@@ -1284,16 +1301,28 @@ function analyzeEpisode(entry) {
     '. Breakdowns: ' + (entry.days.filter(day => day.breakdown).map(day => day.breakdown.machine + ' on ' + weekday(day.date)).join('; ') || 'none') + '.');
   // Request sequence, with a marker where the change took effect.
   const sequence = [];
+  const numberOf = event => requests.findIndex(request => request.requestSequence === event.requestSequence && request.date === event.date) + 1;
+  const timeline = [...requests, ...reviews].sort((a, b) => a.sequence - b.sequence);
+  for (const event of timeline.filter(item => item.type === 'answer_viewed_again')) event.reviewOf = numberOf(event);
   for (const [index, event] of requests.entries()) {
-    if (start && event.sequence > start.sequence && (index === 0 || requests[index - 1].sequence < start.sequence)) sequence.push({divider:true});
+    if (start && event.sequence > start.sequence && (index === 0 || requests[index - 1].sequence < start.sequence)) sequence.push({divider:true, at:start.sequence});
     const day = dayOf(event.date);
-    sequence.push({number:index + 1, day:weekday(event.date), time:clock(event.elapsedSeconds),
+    sequence.push({at:event.sequence, number:index + 1, day:weekday(event.date), time:clock(event.elapsedSeconds),
       stage:(event.phase === 'production' ? 'Before production plan' : 'Preparing orders') + (day?.lineDown ? ' (line down)' : ''),
       question:event.question, topic:topicLabels[event.topic] ?? (event.outcome === 'answered' ? '—' : 'Not recognized'),
       outcome:event.outcome === 'answered' ? 'Answered' : event.outcome === 'clarification' ? 'Asked to clarify' :
         event.outcome === 'unavailable' ? 'Unavailable' : 'Not answered'});
   }
-  if (start && !after.length) sequence.push({divider:true});
+  if (start && !after.length) sequence.push({divider:true, at:Infinity});
+  // Views of earlier answers, placed in time order among the requests.
+  for (const event of reviews) {
+    const day = dayOf(event.date);
+    const insertAt = sequence.findIndex(item => !item.divider && item.at > event.sequence);
+    const row = {at:event.sequence, review:true, number:'', day:weekday(event.date), time:clock(event.elapsedSeconds),
+      stage:(event.phase === 'production' ? 'Before production plan' : 'Preparing orders') + (day?.lineDown ? ' (line down)' : ''),
+      question:event.question, topic:topicLabels[event.topic] ?? '—', outcome:'Viewed again (#' + event.reviewOf + ')'};
+    if (insertAt < 0) sequence.push(row); else sequence.splice(insertAt, 0, row);
+  }
   // Daily decisions.
   const daily = entry.dates.map(date => {
     const day = dayOf(date) ?? {};
@@ -1315,7 +1344,7 @@ function analyzeEpisode(entry) {
       prepared:(day.preparedOrderIds?.join(', ') || '—') + (day.skippedReplayOrders?.length ? ' (not enough stock: ' + day.skippedReplayOrders.join(', ') + ')' : '')};
   });
   const relatedCount = start ? after.filter(event => disruption.related?.(event)).length : '';
-  return {disruption, requests, beforeProduction, facts, sequence, daily, onTime, late, unprepared, start, firstAfter, firstRelated, relatedCount};
+  return {disruption, requests, reviews, viewSeconds, beforeProduction, facts, sequence, daily, onTime, late, unprepared, start, firstAfter, firstRelated, relatedCount};
 }
 function appendTable(container, caption, headers, rows) {
   const details = document.createElement('details');
@@ -1376,7 +1405,7 @@ function showSummary() {
     }
     section.append(heading, label, list);
     const dividerText = '— ' + analysis.disruption.label + ' —';
-    appendTable(section, 'Information request sequence (' + analysis.requests.length + ')',
+    appendTable(section, 'Information request sequence (' + analysis.requests.length + ' requests, ' + analysis.reviews.length + ' views again)',
       ['#', 'Day', 'Time into episode', 'Stage', 'Question', 'Topic', 'Result'],
       analysis.sequence.map(item => item.divider ? {divider:true, text:dividerText} :
         [item.number, item.day, item.time, item.stage, item.question, item.topic, item.outcome]));
@@ -1395,7 +1424,7 @@ const summaryFileName = () => 'Line35_' + (participantId.replace(/[^A-Za-z0-9_-]
 function summaryCsv() {
   const columns = ['participant_id', 'episode', 'disruption', 'on_time_count', 'due_count', 'on_time_rate', 'profit', 'order_profit',
     'penalty', 'pm_cost', 'repair_cost', 'requests_total', 'requests_before_production', 'requests_while_preparing',
-    'requests_not_answered', 'requests_voice', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
+    'requests_not_answered', 'requests_voice', 'answers_viewed_again', 'answer_view_seconds', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
     'first_related_request_after_disruption_seconds', 'related_requests_after_disruption', 'orders_on_time', 'orders_late', 'orders_not_prepared',
     'pm_count', 'breakdowns', 'episode_seconds', 'takeover_day'];
   const lines = [columns.join(',')];
@@ -1406,7 +1435,7 @@ function summaryCsv() {
     lines.push([participantId, entry.number, a.disruption.label, r.onTimeCount, r.dueInEpisodeCount, r.onTimePreparationRate, r.profit, r.orderProfit,
       r.penalty, r.pmCost, r.repairCost, a.requests.length, a.beforeProduction, a.requests.length - a.beforeProduction,
       a.requests.filter(event => event.outcome !== 'answered').length,
-      a.requests.filter(event => event.inputMethod && event.inputMethod !== 'typed').length, a.requests[0]?.elapsedSeconds,
+      a.requests.filter(event => event.inputMethod && event.inputMethod !== 'typed').length, a.reviews.length, a.viewSeconds, a.requests[0]?.elapsedSeconds,
       startSeconds, a.firstAfter && startSeconds !== undefined ? Math.round((a.firstAfter.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.firstRelated && startSeconds !== undefined ? Math.round((a.firstRelated.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.relatedCount, a.onTime.join('; '), a.late.join('; '), a.unprepared.join('; '), r.pmCount, r.breakdownCount,
@@ -1586,8 +1615,11 @@ function answerInformationRequest(question, state, previousRequest) {
   ];
   const aliasCodes = rawAliases.filter(([pattern]) => pattern.test(otherText)).map(([, code]) => code);
   const orderWords = /\b(ORDERS?|DUE|DEADLINES?)\b/.test(query);
-  const deliveries = /\b(ARRIV\w*|DELIVER\w*|RECEIPTS?|INCOMING|COMING|REPLENISH\w*|RESTOCK\w*)\b/.test(query);
-  const raw = rawCodes.length || /\b(RAW MATERIALS?|COILS?)\b/.test(query) ||
+  // A reply that names a material after "Which raw material…?" is answered as that question.
+  const pendingRaw = previousRequest?.outcome === 'clarification' && ['raw-inventory', 'raw-delivery'].includes(previousRequest.pending) &&
+    (rawCodes.length > 0 || aliasCodes.length > 0) ? previousRequest.pending : null;
+  const deliveries = /\b(ARRIV\w*|DELIVER\w*|RECEIPTS?|INCOMING|COMING|REPLENISH\w*|RESTOCK\w*)\b/.test(query) || pendingRaw === 'raw-delivery';
+  const raw = rawCodes.length || pendingRaw || /\b(RAW MATERIALS?|COILS?)\b/.test(query) ||
     (!finished && (stock || deliveries) && aliasCodes.length > 0) ||
     // "When is the next delivery?" with no material named: report every scheduled raw material delivery.
     (deliveries && !finished && !orderWords && !orders.length && !products.length);
@@ -1684,7 +1716,7 @@ function answerInformationRequest(question, state, previousRequest) {
     const parts = [];
     let topic;
     if (probabilityWords) {
-      parts.push(probabilityTable, ...selected.map(bandLine));
+      parts.push(probabilityTable, ...(machineNames.length ? selected.map(bandLine) : []));
       topic = 'breakdown-probability';
     }
     if (pmWords && !breakdownWords) {
@@ -1705,7 +1737,9 @@ function answerInformationRequest(question, state, previousRequest) {
       topic ??= 'machine-status';
     }
     if (statusWords || !parts.length) {
-      parts.push(...selected.map(statusLine));
+      // One machine per request: with no machine named, ask which one.
+      if (machineNames.length) parts.push(...selected.map(statusLine));
+      else if (!parts.length) return reply('clarification', downNow + 'Which machine would you like to check: Uncoiler, Roll-Former, Flying Saw or Pay-off Table?', [], 'machine-status');
       topic ??= 'machine-status';
     }
     return reply('answered', downNow + parts.join(' '), [], topic ?? 'machine-costs');
@@ -1775,7 +1809,12 @@ function answerInformationRequest(question, state, previousRequest) {
       ...products.map(product => materials[product]).filter(Boolean)])];
     if (!selected.length && products.length) return reply('unavailable', 'Raw material data for the requested product are unavailable.');
     const upcoming = deliveries;
-    let codes = selected.length ? selected : Object.keys(state.raw);
+    // One item per request: with no material named, ask which one.
+    if (!selected.length) {
+      return {...reply('clarification', 'Which raw material' + (upcoming ? '’s delivery' : '') + ' would you like to check: 5.210S422 (stainless steel), 5.210GA20 (galvanized) or 5.210AL40 (aluminum)?', [], 'raw-inventory'),
+        pending:upcoming ? 'raw-delivery' : 'raw-inventory'};
+    }
+    let codes = selected;
     if (upcoming && !selected.length) {
       const nextArrival = code => visibleArrivals(today).filter(entry => entry.material === code && entry.date > today)
         .map(entry => entry.date).sort()[0];
@@ -1923,22 +1962,33 @@ function answerInformationRequest(question, state, previousRequest) {
       : 'Finished goods inventory for ' + product + ' is unavailable.').join(' ');
     return reply(products.every(product => Object.hasOwn(state.finished, product)) ? 'answered' : 'unavailable', text, [], 'finished-goods-inventory');
   }
-  if (finished) {
-    const inventory = Object.entries(state.finished).filter(([, quantity]) => quantity > 0)
-      .map(([product, quantityFt]) => ({product, quantityFt}));
-    return reply('answered', inventory.length ? 'Finished goods currently in stock' : 'There are no finished goods in stock.', inventory, 'finished-goods-inventory');
-  }
+  // One item per request: with no product named, ask which one.
+  if (finished) return reply('clarification', 'Which product’s finished goods inventory would you like to check: ' + offeredProducts.join(', ') + '?', [], 'finished-goods-inventory');
   if (stock) return reply('clarification', 'Are you asking about finished goods or raw materials?');
   return reply('unsupported', 'I don’t have information on that request yet.');
 }
 
+// Process tracing: each answer is shown once, then closes when the participant does anything else.
+// "View again" reopens it; only one answer is open at a time. Every opening and closing is logged with its duration.
+let openAnswer = null;
 function appendInformationReply(record) {
   const item = document.createElement('li');
+  const line = document.createElement('div');
+  line.className = 'question-line';
   const question = document.createElement('p');
   question.textContent = 'You: ' + record.question;
-  const answer = document.createElement('p');
-  answer.textContent = record.text;
-  item.append(question, answer);
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'view-again';
+  again.textContent = 'View again';
+  again.setAttribute('aria-label', 'View the answer to “' + record.question + '” again');
+  again.hidden = true;
+  line.append(question, again);
+  const answer = document.createElement('div');
+  answer.className = 'answer';
+  const text = document.createElement('p');
+  text.textContent = record.text;
+  answer.append(text);
   if (record.inventory.length) {
     const wrapper = document.createElement('div');
     wrapper.className = 'table-wrap';
@@ -1959,10 +2009,52 @@ function appendInformationReply(record) {
       row.cells[1].className = 'numeric';
     }
     wrapper.append(table);
-    item.append(wrapper);
+    answer.append(wrapper);
   }
+  item.append(line, answer);
   requestHistory.append(item);
+  const entry = {item, answer, again, record};
+  again.addEventListener('click', () => showAnswer(entry, 'view again'));
+  showAnswer(entry, 'asked');
+  byId('answer-hint').hidden = false;
 }
+function showAnswer(entry, how) {
+  closeOpenAnswer(how === 'asked' ? 'new request' : 'another answer opened');
+  entry.answer.hidden = false;
+  entry.again.hidden = true;
+  openAnswer = {...entry, how, openedAt:Date.now()};
+  if (how === 'view again') {
+    logEvent('answer_viewed_again', {requestSequence:entry.record.sequence, question:entry.record.question, topic:entry.record.topic,
+      detail:'Asked on ' + dateLabel.format(new Date(entry.record.date))});
+  }
+}
+function closeOpenAnswer(reason) {
+  if (!openAnswer) return;
+  const {answer, again, record, how, openedAt} = openAnswer;
+  openAnswer = null;
+  answer.hidden = true;
+  again.hidden = false;
+  logEvent('answer_closed', {requestSequence:record.sequence, question:record.question, topic:record.topic,
+    viewSeconds:Math.round((Date.now() - openedAt) / 100) / 10, detail:(how === 'asked' ? 'First view' : 'View again') + '; closed by: ' + reason});
+}
+// Any other operation on the page closes the open answer: a completed click or tap elsewhere, a change to any field,
+// or typing. Closing on "click" (not on pointer down) keeps the page from shifting under the pointer mid-click.
+document.addEventListener('click', event => {
+  if (!openAnswer || openAnswer.answer.contains(event.target)) return;
+  if (event.target.closest('.view-again')) return;
+  closeOpenAnswer('other action');
+}, true);
+for (const type of ['input', 'change']) {
+  document.addEventListener(type, event => {
+    if (!openAnswer || openAnswer.answer.contains(event.target)) return;
+    closeOpenAnswer('other action');
+  }, true);
+}
+document.addEventListener('keydown', event => {
+  if (!openAnswer || ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  if (event.key === 'Enter' && event.target === questionInput) return;
+  closeOpenAnswer('other action');
+}, true);
 
 // ---------------------------------------------------------------- Voice input (English)
 // Uses the browser's speech recognition (Chrome, Edge, Safari). The transcript is placed in the question box;
