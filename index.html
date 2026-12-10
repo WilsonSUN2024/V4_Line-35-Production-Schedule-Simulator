@@ -48,6 +48,12 @@ time,.muted,output{color:#50545a}
 #assignment input[type="checkbox"]{width:auto}
 .request label{display:block;color:#50545a;margin-bottom:8px}
 .request input{flex:1;min-width:min(100%,220px);background:#f2f2f3;border-color:#e4e4e6}
+.task-banner{margin:14px 0 0;padding:12px 16px;border:1px solid #c5d5ec;border-left:5px solid #103668;border-radius:6px;background:#eef3fb;color:#14284a}
+.task-banner:empty{display:none}
+.voice-button{display:inline-flex;align-items:center;gap:6px}
+.voice-button[aria-pressed="true"]{background:#fdecea;border-color:#c0392b;color:#922717}
+.voice-status{margin:6px 0 0;color:#50545a;font-size:.9rem}
+.voice-status:empty{display:none}
 input,select,button{font:inherit;border:1px solid #aeb2ba;border-radius:5px;padding:7px 10px;color:inherit}
 input,select{width:100%;background:#fff;min-width:0}
 button{cursor:pointer;background:#f7f7f8;font-weight:600}
@@ -123,7 +129,7 @@ dialog::backdrop{background:#181a1e55}
       <h2>Your Goal</h2>
       <p>Prepare each customer order in full by its manufacturing due date.</p>
       <h2>Your Task</h2>
-      <p>Each day, decide what to produce, how much to make, and in what sequence. Then choose which customer orders to prepare with the finished goods available. Use <strong>Information Request</strong> if you need more information to make either decision.</p>
+      <p>Each day, decide what to produce, how much to make, and in what sequence. Then choose which customer orders to prepare with the finished goods available. Use <strong>Information Request</strong> if you need more information to make either decision. The warehouse already holds some finished goods and raw material at the start of the week.</p>
       <h2>Machines</h2>
       <p>Line 35 has four machines: the <strong>Uncoiler</strong>, <strong>Roll-Former</strong>, <strong>Flying Saw</strong>, and <strong>Pay-off Table</strong>. Each machine wears as the line produces. The more worn a machine is, the more likely the line is to break down, and a breakdown stops production for the whole day. You can schedule preventive maintenance for any machine in your daily production plan. Use <strong>Information Request</strong> to check the condition of the machines.</p>
       <h2>The Experiment</h2>
@@ -147,11 +153,13 @@ dialog::backdrop{background:#181a1e55}
   </div>
   <h1 id="schedule-title" tabindex="-1">Plan today’s production</h1>
   <p id="schedule-description">Choose the products, quantities, and production sequence for today.</p>
+  <p class="task-banner" id="task-banner" role="status"></p>
   <div class="workspace">
     <section class="card request" aria-labelledby="request-title">
       <h2 id="request-title">Information Request</h2>
       <label for="question">What information would you like to know?</label>
-      <form id="request-form"><input id="question" placeholder="Enter your question..." required><button id="request-button" disabled>Request information</button></form>
+      <form id="request-form"><input id="question" placeholder="Enter your question..." required><button id="voice-button" class="voice-button" type="button" aria-pressed="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg><span id="voice-label">Speak</span></button><button id="request-button" disabled>Request information</button></form>
+      <p class="voice-status" id="voice-status" role="status"></p>
       <ol class="request-history" id="request-history" aria-label="Today’s information requests" aria-live="polite" aria-relevant="additions"></ol>
     </section>
     <section class="card" aria-labelledby="orders-title">
@@ -808,6 +816,15 @@ function addRow() {
   return row;
 }
 
+// Today's steps, shown above the workspace. The same guidance for every participant, every day.
+const taskSteps = {
+  plan:'<strong>Step 1 of 2:</strong> Plan today’s production. Use Information Request if you need information, then select <strong>Submit production schedule</strong>. Questions about the task? Select <strong>Instructions</strong> at the top right.',
+  down:'<strong>Step 1 of 2:</strong> The line is down today. Select <strong>Confirm no production today</strong>. Questions about the task? Select <strong>Instructions</strong> at the top right.',
+  prepare:'<strong>Step 2 of 2:</strong> Select <strong>Prepare customer orders</strong> to choose which orders to prepare today.',
+};
+function setTaskStep(step) {
+  byId('task-banner').innerHTML = step ? taskSteps[step] : '';
+}
 function renderProductionDay() {
   const complete = simulation.day === dates.length;
   const date = dates[Math.min(simulation.day, dates.length - 1)];
@@ -837,6 +854,8 @@ function renderProductionDay() {
   requestHistory.replaceChildren();
   questionInput.value = '';
   questionInput.disabled = complete;
+  stopVoiceInput();
+  voiceButton.disabled = complete;
   requestButton.disabled = true;
   rows.replaceChildren();
   const lineDown = !complete && simulation.downDays.includes(simulation.day);
@@ -873,6 +892,7 @@ function renderProductionDay() {
   }
   byId('schedule-title').textContent = complete ? 'Episode ' + episodeNumber + ' complete' : lineDown ? 'The line is down today' : 'Plan today’s production';
   byId('schedule-description').hidden = complete;
+  setTaskStep(complete ? null : lineDown ? 'down' : 'plan');
   byId('schedule-description').textContent = lineDown ? 'Confirm today without production, then choose which orders to prepare.' :
     'Choose the products, quantities, and production sequence for today.';
   byId('time-breakdown').hidden = complete;
@@ -914,6 +934,7 @@ function submitProduction(plan, pmMachines = []) {
   byId('plan-status').textContent = eligibleCount
     ? eligibleCount + (eligibleCount === 1 ? ' order has' : ' orders have') + ' enough stock to be prepared individually. Open Prepare customer orders to make your decision.'
     : 'No orders have enough finished goods to be prepared. Open Prepare customer orders to confirm today’s decision.';
+  setTaskStep('prepare');
   byId('assign-inventory').focus();
   const maintenanceText = day.preventiveMaintenance.length ? ' Preventive maintenance completed: ' +
     day.preventiveMaintenance.map(name => name + ' ($' + machineByName[name].pmCost + ')').join(', ') + '.' : '';
@@ -1019,6 +1040,7 @@ const csvColumns = [
   ['timestamp', event => event.timestamp], ['elapsed_seconds', event => event.elapsedSeconds],
   ['sim_date', event => event.date], ['phase', event => event.phase], ['event_type', event => event.type],
   ['request_sequence', event => event.requestSequence], ['question', event => event.question],
+  ['input_method', event => event.inputMethod], ['voice_transcript', event => event.voiceTranscript],
   ['answer_outcome', event => event.outcome], ['answer_topic', event => event.topic], ['answer_text', event => event.answer],
   ['production_plan', event => event.plan], ['production_hours', event => event.productionHours],
   ['changeover_minutes', event => event.changeoverMinutes], ['total_hours', event => event.totalHours],
@@ -1373,7 +1395,7 @@ const summaryFileName = () => 'Line35_' + (participantId.replace(/[^A-Za-z0-9_-]
 function summaryCsv() {
   const columns = ['participant_id', 'episode', 'disruption', 'on_time_count', 'due_count', 'on_time_rate', 'profit', 'order_profit',
     'penalty', 'pm_cost', 'repair_cost', 'requests_total', 'requests_before_production', 'requests_while_preparing',
-    'requests_not_answered', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
+    'requests_not_answered', 'requests_voice', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
     'first_related_request_after_disruption_seconds', 'related_requests_after_disruption', 'orders_on_time', 'orders_late', 'orders_not_prepared',
     'pm_count', 'breakdowns', 'episode_seconds', 'takeover_day'];
   const lines = [columns.join(',')];
@@ -1383,7 +1405,8 @@ function summaryCsv() {
     const startSeconds = a.start?.elapsedSeconds;
     lines.push([participantId, entry.number, a.disruption.label, r.onTimeCount, r.dueInEpisodeCount, r.onTimePreparationRate, r.profit, r.orderProfit,
       r.penalty, r.pmCost, r.repairCost, a.requests.length, a.beforeProduction, a.requests.length - a.beforeProduction,
-      a.requests.filter(event => event.outcome !== 'answered').length, a.requests[0]?.elapsedSeconds,
+      a.requests.filter(event => event.outcome !== 'answered').length,
+      a.requests.filter(event => event.inputMethod && event.inputMethod !== 'typed').length, a.requests[0]?.elapsedSeconds,
       startSeconds, a.firstAfter && startSeconds !== undefined ? Math.round((a.firstAfter.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.firstRelated && startSeconds !== undefined ? Math.round((a.firstRelated.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.relatedCount, a.onTime.join('; '), a.late.join('; '), a.unprepared.join('; '), r.pmCount, r.breakdownCount,
@@ -1941,13 +1964,83 @@ function appendInformationReply(record) {
   requestHistory.append(item);
 }
 
+// ---------------------------------------------------------------- Voice input (English)
+// Uses the browser's speech recognition (Chrome, Edge, Safari). The transcript is placed in the question box;
+// the participant reviews it and submits. Each request records whether it was typed, spoken, or spoken then edited.
+const voiceButton = byId('voice-button');
+const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognizer = null;
+let voiceTranscript = '';
+let inputMethod = 'typed';
+voiceButton.hidden = !SpeechRecognitionApi;
+function setVoiceState(listening) {
+  voiceButton.setAttribute('aria-pressed', String(listening));
+  byId('voice-label').textContent = listening ? 'Stop' : 'Speak';
+}
+function stopVoiceInput() {
+  if (recognizer) {
+    recognizer.onend = null;
+    recognizer.abort();
+    recognizer = null;
+  }
+  setVoiceState(false);
+  byId('voice-status').textContent = '';
+}
+voiceButton.addEventListener('click', () => {
+  if (recognizer) {
+    recognizer.stop();
+    return;
+  }
+  recognizer = new SpeechRecognitionApi();
+  recognizer.lang = 'en-US';
+  recognizer.interimResults = true;
+  recognizer.continuous = false;
+  recognizer.maxAlternatives = 1;
+  let errorShown = false;
+  recognizer.onresult = event => {
+    const transcript = Array.from(event.results, result => result[0].transcript).join(' ').trim();
+    questionInput.value = transcript;
+    requestButton.disabled = !transcript;
+    if (event.results[event.results.length - 1].isFinal) {
+      voiceTranscript = transcript;
+      inputMethod = 'voice';
+    }
+  };
+  recognizer.onerror = event => {
+    errorShown = true;
+    byId('voice-status').textContent = event.error === 'not-allowed' || event.error === 'service-not-allowed'
+      ? 'Microphone access is blocked. Allow the microphone for this page in your browser, or type your question.'
+      : event.error === 'no-speech' ? 'No speech was detected. Select Speak to try again, or type your question.'
+      : 'Voice input is not available right now. Please type your question.';
+    logEvent('voice_input_error', {detail:event.error});
+  };
+  recognizer.onend = () => {
+    recognizer = null;
+    setVoiceState(false);
+    if (!errorShown) byId('voice-status').textContent = voiceTranscript ? 'Check the text, edit it if needed, then select Request information.' : '';
+    questionInput.focus();
+  };
+  try {
+    recognizer.start();
+  } catch {
+    recognizer = null;
+    byId('voice-status').textContent = 'Voice input is not available right now. Please type your question.';
+    return;
+  }
+  setVoiceState(true);
+  byId('voice-status').textContent = 'Listening… ask your question in English.';
+  logEvent('voice_input_started');
+});
 questionInput.addEventListener('input', () => {
   requestButton.disabled = !questionInput.value.trim();
+  // Typing after speaking marks the request as spoken then edited.
+  if (voiceTranscript) inputMethod = questionInput.value === voiceTranscript ? 'voice' : 'voice-edited';
 });
 byId('request-form').addEventListener('submit', event => {
   event.preventDefault();
   const question = questionInput.value;
   if (!question.trim() || simulation.day >= dates.length) return;
+  stopVoiceInput();
   const record = {
     episode: episodeNumber,
     timestamp: new Date().toISOString(),
@@ -1955,14 +2048,19 @@ byId('request-form').addEventListener('submit', event => {
     phase: simulation.phase,
     sequence: informationRequests.length + 1,
     question,
+    inputMethod,
+    voiceTranscript:voiceTranscript || null,
     ...answerInformationRequest(question, simulation, informationRequests.at(-1)),
   };
   informationRequests.push(record);
   logEvent('information_request', {requestSequence:record.sequence, question:record.question,
+    inputMethod:record.inputMethod, voiceTranscript:record.voiceTranscript ?? undefined,
     outcome:record.outcome, topic:record.topic, answer:record.text +
       (record.inventory.length ? ' ' + record.inventory.map(entry => entry.product + ': ' + entry.quantityFt + ' ft').join('; ') : '')});
   appendInformationReply(record);
   questionInput.value = '';
+  voiceTranscript = '';
+  inputMethod = 'typed';
   requestButton.disabled = true;
   questionInput.focus();
 });
