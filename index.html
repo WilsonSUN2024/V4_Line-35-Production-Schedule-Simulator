@@ -603,8 +603,10 @@ function executeProductionDay(state, plan, pmMachines = []) {
   }]}};
 }
 
+// Orders are listed by manufacturing due date (earliest first), then by order number.
+const byDueDate = (a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id);
 function eligibleOrders(state) {
-  return customerOrders.filter(order => order.arrival <= dates[state.day] &&
+  return [...customerOrders].sort(byDueDate).filter(order => order.arrival <= dates[state.day] &&
     !Object.hasOwn(state.preparedOrders, order.id) &&
     state.finished[order.product] >= order.quantity);
 }
@@ -845,7 +847,7 @@ function renderProductionDay() {
   });
   const orderRows = byId('customer-order-rows');
   orderRows.replaceChildren();
-  for (const order of customerOrders.filter(entry => entry.arrival <= date)) {
+  for (const order of customerOrders.filter(entry => entry.arrival <= date).sort(byDueDate)) {
     const row = orderRows.insertRow();
     for (const value of [order.id, order.product, materials[order.product],
       format.format(order.quantity), shortDate.format(new Date(order.due))]) row.insertCell().textContent = value;
@@ -1634,7 +1636,7 @@ function answerInformationRequest(question, state, previousRequest) {
   const feet = quantity => format.format(quantity) + ' ft';
   const today = dates[state.day];
   const longDate = date => dateLabel.format(new Date(date));
-  const visibleOrders = customerOrders.filter(order => order.arrival <= today);
+  const visibleOrders = customerOrders.filter(order => order.arrival <= today).sort(byDueDate);
   const orderStatus = order => Object.hasOwn(state.preparedOrders, order.id) ? 'Prepared' : 'Open';
   const plural = days => days + (days === 1 ? ' day' : ' days');
   // Overdue status: calendar days past the manufacturing due date.
