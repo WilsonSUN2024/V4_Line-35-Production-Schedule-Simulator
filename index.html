@@ -300,13 +300,14 @@ const dailyHours = 9;
 byId('daily-production-time').textContent = dailyHours + ' h';
 const rates = {"D3510S4": 3300, "D3550GA10": 3400, "D3575GA10": 3000, "D3515GA": 7200, "D3510GA": 7100, "D3550AL10": 2500, "D3510AL": 5400};
 const materials = {"D3510S4": "5.210S422", "D3550GA10": "5.210GA20", "D3575GA10": "5.210GA20", "D3550AL10": "5.210AL40", "D3515GA": "5.210GA20", "D3510GA": "5.210GA20", "D3510AL": "5.210AL40"};
+// All nine orders are known from Monday. Only Episode 4 adds orders that arrive later in the week.
 let customerOrders = [
   {
     "id": "CO001",
-    "product": "D3510S4",
-    "quantity": 19000,
+    "product": "D3575GA10",
+    "quantity": 12000,
     "arrival": "2022-07-11",
-    "due": "2022-07-14"
+    "due": "2022-07-12"
   },
   {
     "id": "CO002",
@@ -317,43 +318,43 @@ let customerOrders = [
   },
   {
     "id": "CO003",
-    "product": "D3575GA10",
-    "quantity": 12000,
+    "product": "D3510S4",
+    "quantity": 19000,
     "arrival": "2022-07-11",
-    "due": "2022-07-12"
+    "due": "2022-07-14"
   },
   {
     "id": "CO004",
-    "product": "D3575GA10",
-    "quantity": 11900,
-    "arrival": "2022-07-12",
-    "due": "2022-07-15"
-  },
-  {
-    "id": "CO005",
     "product": "D3550AL10",
     "quantity": 300,
     "arrival": "2022-07-11",
     "due": "2022-07-14"
   },
   {
-    "id": "CO006",
+    "id": "CO005",
     "product": "D3515GA",
     "quantity": 18000,
     "arrival": "2022-07-11",
     "due": "2022-07-14"
   },
   {
+    "id": "CO006",
+    "product": "D3510GA",
+    "quantity": 50000,
+    "arrival": "2022-07-11",
+    "due": "2022-07-15"
+  },
+  {
     "id": "CO007",
-    "product": "D3515GA",
-    "quantity": 12000,
-    "arrival": "2022-07-12",
+    "product": "D3575GA10",
+    "quantity": 11900,
+    "arrival": "2022-07-11",
     "due": "2022-07-15"
   },
   {
     "id": "CO008",
-    "product": "D3510GA",
-    "quantity": 50000,
+    "product": "D3515GA",
+    "quantity": 12000,
     "arrival": "2022-07-11",
     "due": "2022-07-15"
   },
@@ -361,11 +362,11 @@ let customerOrders = [
     "id": "CO009",
     "product": "D3510GA",
     "quantity": 63000,
-    "arrival": "2022-07-13",
+    "arrival": "2022-07-11",
     "due": "2022-07-18"
   }
 ];
-// No stainless (5.210S422) or aluminum (5.210AL40) coil at the start: CO001 and CO005 depend on Wednesday's deliveries.
+// No stainless (5.210S422) or aluminum (5.210AL40) coil at the start: CO003 and CO004 depend on Wednesday's deliveries.
 let openingRaw = {"5.210S422": 0, "5.210GA20": 145000, "5.210AL40": 0};
 let rawArrivals = [
   {date:'2022-07-13', material:'5.210S422', quantityFt:20000},
@@ -380,7 +381,7 @@ const productFinancials = {
   D3515GA: {cost:'0.5914', price:'3.64'},
   D3510GA: {cost:'0.6017', price:'3.66'},
 };
-// D3510S4 and D3550AL10 start at 0 so that CO001 and CO005 depend on the stainless and aluminum coil arriving Wednesday.
+// D3510S4 and D3550AL10 start at 0 so that CO003 and CO004 depend on the stainless and aluminum coil arriving Wednesday.
 let openingFinished = {"D3510S4": 0, "D3550GA10": 3000, "D3575GA10": 4000, "D3550AL10": 0, "D3515GA": 5500, "D3510GA": 10000};
 const changeoverMinutes = {
   D3510S4: {D3510S4:0, D3550GA10:140, D3575GA10:140, D3515GA:120, D3510GA:120, D3550AL10:140},
@@ -1584,7 +1585,7 @@ function normalizeQuestion(question) {
       const code = 'D' + match.replace(/^D/, '').replace(/\s/g, '');
       return knownProducts.has(code) ? code : match;
     })
-    // "CO1", "CO 01", "co-1" → CO001
+    // "CO1", "CO 01", "co-1" → CO003
     .replace(/\bCO\s?-?\s?0*(\d{1,3})\b/g, (match, number) => 'CO' + number.padStart(3, '0'));
 }
 
@@ -1786,7 +1787,7 @@ function answerInformationRequest(question, state, previousRequest) {
     if (cost || earnings || (!price && previousTopic !== 'market-price')) fields.push(['cost','Unit cost']);
     if (price || earnings || (!cost && previousTopic !== 'unit-cost')) fields.push(['price','Market price']);
     const topic = fields.length === 2 ? 'product-financials' : fields[0][0] === 'cost' ? 'unit-cost' : 'market-price';
-    // "How much will I earn from CO001?" uses the order's product.
+    // "How much will I earn from CO003?" uses the order's product.
     const financialProducts = products.length ? products : [...new Set(orders
       .map(id => visibleOrders.find(order => order.id === id)?.product).filter(Boolean))];
     if (!financialProducts.length) return reply('clarification', 'Which product would you like to check?', [], topic);
@@ -1899,7 +1900,7 @@ function answerInformationRequest(question, state, previousRequest) {
     return reply('answered', order.id + ' requires ' + feet(order.quantity) + ' of ' + order.product +
       '. Current stock is ' + feet(quantity) + '. ' +
       (shortage > 0 ? 'Current stock is ' + feet(shortage) + ' short of the order quantity.' +
-        // "Can I make CO005?" also reports the raw material the shortfall would draw on.
+        // "Can I make CO004?" also reports the raw material the shortfall would draw on.
         (canFill && Object.hasOwn(state.raw, material) ? ' ' + material + ' raw material inventory: ' + feet(state.raw[material]) + '.' +
           // As in raw material answers, an empty stock also reports the expected deliveries.
           (state.raw[material] ? '' : visibleArrivals(today).filter(entry => entry.material === material && entry.date > today)
@@ -1907,7 +1908,7 @@ function answerInformationRequest(question, state, previousRequest) {
               (entry.delayedFrom ? ' (delayed from ' + longDate(entry.delayedFrom) + ')' : '') + '.').join('')) : '') :
         'Current stock covers the order quantity.'), [], 'order-stock');
   }
-  // "CO001" or "When is CO003 due?": the order's details as shown in Customer Orders.
+  // "CO003" or "When is CO001 due?": the order's details as shown in Customer Orders.
   if (orders.length) {
     const text = orders.map(id => {
       const order = visibleOrders.find(entry => entry.id === id);
