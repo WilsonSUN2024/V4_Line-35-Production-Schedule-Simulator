@@ -720,6 +720,18 @@ function resumeText(state) {
 }
 const describeMachines = state => machines.map(machine => machine.name + ' ' + levelFormat.format(state[machine.name] / machine.threshold)).join('; ');
 const describePlan = plan => plan.length ? plan.map(({product, quantity}) => product + ':' + quantity).join('; ') : 'none';
+// The plan as it stands on screen, including unfinished rows, for the edit and blocked-submission logs.
+let lastPlannedHours = null;
+function planSnapshot() {
+  const pm = pmRows().map(row => 'PM ' + (row.querySelector('select').value || '?'));
+  const production = productRows().map(row => (row.querySelector('select').value || '?') + ':' +
+    (row.querySelector('input').value === '' ? '?' : row.querySelector('input').value));
+  const parts = [...pm, ...production].filter(part => part !== '?:?');
+  return parts.length ? parts.join('; ') : 'empty';
+}
+function planSnapshotFields() {
+  return {plan:planSnapshot(), totalHours:lastPlannedHours ?? ''};
+}
 const rows = byId('plan-rows');
 const format = new Intl.NumberFormat('en', {maximumFractionDigits:2});
 function formatDuration(minutes) {
@@ -768,6 +780,7 @@ function renderPlannedTime() {
   maintenance.hidden = !maintenanceMinutes;
   maintenance.textContent = 'Preventive maintenance · ' + formatDuration(maintenanceMinutes);
   const totalMinutes = productionMinutes + setupMinutes + maintenanceMinutes;
+  lastPlannedHours = unknownChangeover ? null : Math.round(totalMinutes / 60 * 1000) / 1000;
   const excessMinutes = totalMinutes - dailyHours * 60;
   byId('planned-total').textContent = 'Total planned time · ' +
     (unknownChangeover ? 'Unavailable' : formatDuration(totalMinutes));
@@ -793,10 +806,40 @@ function numberRows() {
     row.querySelector('.remove-row').setAttribute('aria-label', 'Remove preventive maintenance ' + (index + 1));
   }
 }
+// Every committed change to a row (a product or machine chosen, a quantity entered or changed) is logged with
+// the old and new value and the whole plan as it then stands. A change event fires when a choice is made or
+// when a typed quantity is committed (leaving the field or pressing Enter), so each keystroke is not logged.
+function trackRowEdits(row, kind) {
+  const select = row.querySelector('select');
+  const input = row.querySelector('input');
+  let lastProduct = select.value;
+  let lastQuantity = input ? input.value : '';
+  const rowLabel = () => kind === 'pm' ? 'Maintenance row ' + (pmRows().indexOf(row) + 1)
+    : 'Row ' + (productRows().indexOf(row) + 1);
+  const shown = value => value === '' ? 'none' : value;
+  select.addEventListener('change', () => {
+    if (select.value === lastProduct) return;
+    renderPlannedTime();
+    logEvent(kind === 'pm' ? 'pm_row_edited' : 'plan_row_edited', {
+      detail:rowLabel() + ': ' + (kind === 'pm' ? 'machine ' : 'product ') + shown(lastProduct) + ' → ' + shown(select.value),
+      ...planSnapshotFields()});
+    lastProduct = select.value;
+  });
+  if (!input) return;
+  input.addEventListener('change', () => {
+    if (input.value === lastQuantity) return;
+    renderPlannedTime();
+    logEvent('plan_row_edited', {
+      detail:rowLabel() + ' (' + (select.value || 'no product') + '): quantity ' + shown(lastQuantity) + ' → ' + shown(input.value) + ' ft',
+      ...planSnapshotFields()});
+    lastQuantity = input.value;
+  });
+}
 // Preventive maintenance rows sit at the top of the plan: maintenance is done before production starts.
 function addPmRow() {
   const row = byId('pm-row').content.firstElementChild.cloneNode(true);
   rows.insertBefore(row, productRows()[0] ?? null);
+  trackRowEdits(row, 'pm');
   row.querySelector('.remove-row').addEventListener('click', () => {
     logEvent('pm_row_removed', {detail:row.querySelector('select').value || 'no machine'});
     row.remove();
@@ -812,6 +855,7 @@ function addPmRow() {
 function addRow() {
   const row = byId('plan-row').content.firstElementChild.cloneNode(true);
   rows.append(row);
+  trackRowEdits(row, 'product');
   row.querySelector('.remove-row').addEventListener('click', () => {
     logEvent('plan_row_removed', {detail:'Row ' + (productRows().indexOf(row) + 1) + ': ' +
       (row.querySelector('select').value || 'no product') + ', ' +
@@ -920,6 +964,8 @@ function renderProductionDay() {
 function submitProduction(plan, pmMachines = []) {
   const result = executeProductionDay(simulation, plan, pmMachines);
   if (result.errors) {
+    logEvent('submit_blocked', {detail:result.errors.join(' '), ...planSnapshotFields(),
+      pmMachines:pmMachines.join('; ')});
     byId('plan-status').textContent = result.errors.join(' ') +
       ' Use Information Request if you need more information to revise your plan.';
     return;
@@ -1429,7 +1475,7 @@ function summaryCsv() {
     'penalty', 'pm_cost', 'repair_cost', 'requests_total', 'requests_before_production', 'requests_while_preparing',
     'requests_not_answered', 'requests_voice', 'answers_viewed_again', 'answer_view_seconds', 'first_request_seconds', 'disruption_seconds', 'first_request_after_disruption_seconds',
     'first_related_request_after_disruption_seconds', 'related_requests_after_disruption', 'orders_on_time', 'orders_late', 'orders_not_prepared',
-    'pm_count', 'breakdowns', 'episode_seconds', 'takeover_day'];
+    'pm_count', 'breakdowns', 'episode_seconds', 'takeover_day', 'plan_edits', 'submits_blocked'];
   const lines = [columns.join(',')];
   for (const entry of episodeArchive) {
     const a = analyzeEpisode(entry);
@@ -1442,7 +1488,9 @@ function summaryCsv() {
       startSeconds, a.firstAfter && startSeconds !== undefined ? Math.round((a.firstAfter.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.firstRelated && startSeconds !== undefined ? Math.round((a.firstRelated.elapsedSeconds - startSeconds) * 10) / 10 : '',
       a.relatedCount, a.onTime.join('; '), a.late.join('; '), a.unprepared.join('; '), r.pmCount, r.breakdownCount,
-      entry.events.at(-1)?.elapsedSeconds, weekday(entry.dates[entry.startDay ?? 0])].map(csvCell).join(','));
+      entry.events.at(-1)?.elapsedSeconds, weekday(entry.dates[entry.startDay ?? 0]),
+      entry.events.filter(event => event.type === 'plan_row_edited' || event.type === 'pm_row_edited').length,
+      entry.events.filter(event => event.type === 'submit_blocked').length].map(csvCell).join(','));
   }
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
